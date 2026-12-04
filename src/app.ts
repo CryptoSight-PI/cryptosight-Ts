@@ -12,6 +12,7 @@ const pool = mysql.createPool({
   database: process.env.DB_NAME,
 })
 
+
 const redis = new Redis({
   host: process.env.REDIS_HOST ?? 'localhost',
   port: Number(process.env.REDIS_PORT ?? 6379),
@@ -25,7 +26,6 @@ type MaquinaRow = RowDataPacket & {
 }
 
 async function buscarMaquina(macAddress: string) {
-  // Normalize MAC to uppercase for a case-insensitive lookup
   const macUpper = macAddress.toUpperCase()
 
   const [rows] = await pool.execute<MaquinaRow[]>(
@@ -59,7 +59,7 @@ async function salvarColeta(
   uploadMbps: number | null
 ) {
   await pool.execute(
-    'INSERT INTO coleta_rede (id_maquina, latencia_ms, jitter_ms, perda_pct, download_mbps, upload_mbps) VALUES (?, ?, ?, ?, ?, ?)',
+    'INSERT INTO integridade_rede (id_maquina, latencia_ms, jitter_ms, perda_pct, download_mbps, upload_mbps) VALUES (?, ?, ?, ?, ?, ?)',
     [idMaquina, latenciaMs, jitterMs, perdaPct, downloadMbps, uploadMbps]
   )
 }
@@ -70,8 +70,6 @@ async function salvarStatus(macAddress: string, status: Record<string, unknown>)
 
   await redis.set(chave, valor, 'EX', TTL_ONLINE_SEGUNDOS)
 
-  // Último IP conhecido, SEM expiração: o dashboard mostra como "Last received IP"
-  // quando a chave acima já expirou e a máquina está offline.
   if (typeof status.ip === 'string') {
     await redis.set(`device:lastip:${macAddress}`, status.ip)
   }
@@ -80,7 +78,10 @@ async function salvarStatus(macAddress: string, status: Record<string, unknown>)
 
 export const app = new Elysia()
   .post('/api/v1/dispositivo/cadastro', async ({ body, set }) => {
-    const { macAddress, ipAddress, latenciaMs, jitterMs, perdaPct, downloadMbps, uploadMbps } = body
+    const { ipAddress, latenciaMs, jitterMs, perdaPct, downloadMbps, uploadMbps } = body
+
+     const macAddress = body.macAddress.replaceAll('-', ':').toUpperCase()
+
 
     try {
 
@@ -122,7 +123,7 @@ export const app = new Elysia()
   }, {
     body: t.Object({
       macAddress: t.String({
-        pattern: '^([0-9A-Fa-f]{2}:){5}([0-9A-Fa-f]{2})$',
+        pattern: '^([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})$',
       }),
       ipAddress: t.String({ format: 'ipv4' }),
       latenciaMs: t.Union([t.Number({ minimum: 0 }), t.Null()]),
